@@ -19,12 +19,30 @@ target_link_directories(link_test PRIVATE "${IDA_QT}/lib")
 # QT_NAMESPACE to decide which namespace to open.
 target_compile_definitions(link_test PRIVATE QT_NAMESPACE=QT)
 
-# MSVC reports __cplusplus as 199711L regardless of -std:c++17 unless this is
-# passed, and Qt's qcompilerdetection.h hard-errors on it:
-#   fatal error C1189: Qt requires a C++17 compiler, and a suitable value for
-#   __cplusplus. On MSVC, you must pass the /Zc:__cplusplus option
+# Qt 6 headers need MSVC in conformance mode. Without these flags the build
+# fails inside Qt's own headers, not in user code:
+#
+#   /Zc:__cplusplus  MSVC reports __cplusplus as 199711L regardless of
+#                    -std:c++17 otherwise, and qcompilerdetection.h raises
+#                    C1189 "Qt requires a C++17 compiler".
+#   /permissive-     Without conformance mode, ADL finds Qt's comparesEqual and
+#                    compareThreeWay overloads ambiguously (C2666 in
+#                    qbytearray.h / qlatin1stringview.h), and delayed template
+#                    parsing trips C2139 on the forward-declared QString in
+#                    qanystringview.h.
+#
+# The remaining flags mirror what IDA SDK 9.4's own idasdkConfig.cmake applies
+# to plugin targets.
 if(MSVC)
-    target_compile_options(link_test PRIVATE /Zc:__cplusplus)
+    target_compile_options(link_test PRIVATE
+        /Zc:__cplusplus
+        /permissive-
+        /EHsc
+        /Zc:wchar_t
+        /Zc:inline
+        /utf-8
+        /GR
+    )
 endif()
 
 target_link_libraries(link_test PRIVATE

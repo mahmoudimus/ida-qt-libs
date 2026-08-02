@@ -19,6 +19,13 @@ def test_link_fixture_passes_zc_cplusplus():
     assert "/Zc:__cplusplus" in LINK_TEST_CMAKE.read_text()
 
 
+def test_link_fixture_passes_permissive():
+    # Without conformance mode, ADL finds Qt's comparesEqual/compareThreeWay
+    # ambiguously (C2666) and an incomplete QString trips C2139. This failed
+    # CI run 30771596141.
+    assert "/permissive-" in LINK_TEST_CMAKE.read_text()
+
+
 def test_link_fixture_defines_the_namespace():
     assert "QT_NAMESPACE=QT" in LINK_TEST_CMAKE.read_text()
 
@@ -34,7 +41,8 @@ def test_link_fixture_links_every_required_module():
         assert module in cmake
 
 
-def test_readme_documents_both_consumer_flags():
+def test_readme_documents_every_consumer_requirement():
     readme = README.read_text()
     assert "/Zc:__cplusplus" in readme
+    assert "/permissive-" in readme
     assert "QT_USE_NAMESPACE" in readme

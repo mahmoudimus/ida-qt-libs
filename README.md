@@ -12,7 +12,7 @@ authors. A drop-in replacement for the `lib/x64_win_qt` directory that IDA SDK
 - [Quick start](#quick-start)
 - [Using it from setup.py](#using-it-from-setuppy)
 - [Using it from CMake](#using-it-from-cmake)
-- [The /Zc:__cplusplus flag](#the-zc__cplusplus-flag)
+- [Required MSVC flags](#required-msvc-flags)
 - [The namespace, on the consumer side](#the-namespace-on-the-consumer-side)
 - [What is in a release](#what-is-in-a-release)
 - [Verifying an artifact](#verifying-an-artifact)
@@ -84,12 +84,13 @@ library_dirs.append(IDA_QT / "lib")
 # Qt's headers read QT_NAMESPACE to decide which namespace to open.
 define_macros.append(("QT_NAMESPACE", "QT"))
 
-# Required on MSVC. Qt's qcompilerdetection.h hard-errors without it.
-extra_compile_args.append("/Zc:__cplusplus")
+# Required on MSVC - Qt 6 headers do not compile without conformance mode.
+extra_compile_args += ["/Zc:__cplusplus", "/permissive-"]
 ```
 
 On Windows that leaves `extra_compile_args` looking like
-`["/TP", "/EHa", "/Zc:__cplusplus"]`.
+`["/TP", "/EHa", "/Zc:__cplusplus", "/permissive-"]`. See
+[Required MSVC flags](#required-msvc-flags) for why both are mandatory.
 
 ## Using it from CMake
 
@@ -103,23 +104,33 @@ target_link_libraries(my_plugin PRIVATE Qt6Core Qt6Gui Qt6Widgets Qt6PrintSuppor
 
 # Required on MSVC - see below.
 if(MSVC)
-    target_compile_options(my_plugin PRIVATE /Zc:__cplusplus)
+    target_compile_options(my_plugin PRIVATE /Zc:__cplusplus /permissive-)
 endif()
 ```
 
-## The /Zc:__cplusplus flag
+## Required MSVC flags
 
-MSVC reports `__cplusplus` as `199711L` no matter which `-std:c++NN` you pass,
-unless you also pass `/Zc:__cplusplus`. Qt's `qcompilerdetection.h` checks that
-value and hard-errors:
+Qt 6 headers need MSVC in conformance mode. Two flags are mandatory, and
+without them the build fails **inside Qt's own headers**, which makes the cause
+easy to misread:
 
-```
-fatal error C1189: #error: "Qt requires a C++17 compiler, and a suitable value
-for __cplusplus. On MSVC, you must pass the /Zc:__cplusplus option"
-```
+| Flag | Without it |
+|---|---|
+| `/Zc:__cplusplus` | `C1189: Qt requires a C++17 compiler, and a suitable value for __cplusplus` |
+| `/permissive-` | `C2666` on `comparesEqual` / `compareThreeWay` in `qbytearray.h` and `qlatin1stringview.h`, and `C2139` on the forward-declared `QString` in `qanystringview.h` |
 
-This is not specific to these libraries — it applies to any MSVC build against
-Qt 6 headers — but it will be the first thing you hit, so it is called out here.
+MSVC reports `__cplusplus` as `199711L` no matter which `-std:c++NN` you pass
+unless `/Zc:__cplusplus` is given. And outside conformance mode, argument-
+dependent lookup finds Qt's comparison helpers ambiguously while delayed
+template parsing trips over an incomplete `QString`.
+
+Neither is specific to these libraries — both apply to any MSVC build against
+Qt 6 headers — but they are the first two things you will hit.
+
+IDA SDK 9.4's own `idasdkConfig.cmake` additionally applies
+`/EHsc /Zc:wchar_t /Zc:inline /utf-8` to plugin targets, and `/GR` to Qt ones.
+The link fixture in [`tests/link_test`](./tests/link_test) uses the full set and
+is the reference for a known-good configuration.
 
 ## The namespace, on the consumer side
 
