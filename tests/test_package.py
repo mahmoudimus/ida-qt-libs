@@ -119,3 +119,34 @@ def test_write_checksums_emits_sha256sums_format(tmp_path):
     digest, name = line.split()
     assert len(digest) == 64
     assert name == "a.zip"
+
+
+def test_main_records_the_real_configure_line(tmp_path, capsys):
+    # BUILDINFO must show the recipe that actually built these libraries, so
+    # main() reconstructs it rather than trusting a hand-passed string.
+    import json
+    import zipfile
+
+    from tools.package import main
+
+    prefix = make_prefix(tmp_path, ["Core", "Gui", "Widgets", "PrintSupport"])
+    source = make_source(tmp_path)
+    out = tmp_path / "artifacts"
+
+    exit_code = main(
+        [
+            "--ida-version", "9.4.0",
+            "--prefix", str(prefix),
+            "--source", str(source),
+            "--out", str(out),
+        ]
+    )
+    assert exit_code == 0
+
+    archive = out / "ida-9.4.0-qt-6.8.2-win64.zip"
+    with zipfile.ZipFile(archive) as bundle:
+        info = json.loads(bundle.read("ida-9.4.0-qt-6.8.2-win64/BUILDINFO.json"))
+
+    assert "-DQT_NAMESPACE=QT" in info["configure_command"]
+    assert "-DQT_BUILD_TESTS=OFF" in info["configure_command"]
+    assert (out / "SHA256SUMS").is_file()

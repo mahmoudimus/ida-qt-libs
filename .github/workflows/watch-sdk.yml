@@ -1,0 +1,67 @@
+name: watch-sdk
+
+on:
+    schedule:
+        - cron: "17 6 * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    issues: write
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v5
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: "3.11"
+
+            - name: Install
+              run: python -m pip install -e "."
+
+            - name: Check upstream releases
+              id: check
+              run: python -m tools.check_new_sdk
+
+            - name: Open tracking issue
+              if: steps.check.outputs.missing != ''
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  MISSING: ${{ steps.check.outputs.missing }}
+              run: |
+                  TITLE="New IDA SDK release(s) not in matrix.yaml: $MISSING"
+                  if gh issue list --state open --search "$TITLE" --json title \
+                       --jq '.[].title' | grep -qF "$TITLE"; then
+                    echo "issue already open"
+                    exit 0
+                  fi
+                  cat > body.md <<'BODY'
+                  `tools/check_new_sdk.py` found upstream releases that `matrix.yaml`
+                  does not cover.
+
+                  Before adding an entry, read the Qt version off the **shipped IDA
+                  binary**, not the SDK docs. SDK 9.3's README claims Qt 6.5.3 while
+                  its own shipped artifacts are 6.8.x.
+
+                  On macOS:
+
+                  ```bash
+                  plutil -p "/Applications/IDA Professional <ver>.app/Contents/Frameworks/QtCore.framework/Resources/Info.plist" | grep CFBundleVersion
+                  ```
+
+                  Then confirm the namespace is still `QT` (expect a non-zero count
+                  of namespaced imports and zero un-namespaced ones):
+
+                  ```bash
+                  IDA="/Applications/IDA Professional <ver>.app/Contents/MacOS/ida"
+                  nm -u "$IDA" | grep -cE '_ZN2QT|_ZNK2QT'
+                  nm -u "$IDA" | grep -cE '_ZN7QString|_ZN7QWidget'
+                  ```
+
+                  Then add one entry to `matrix.yaml` and pin the Qt source checksum
+                  from `download.qt.io`.
+                  BODY
+                  gh issue create --title "$TITLE" --body-file body.md

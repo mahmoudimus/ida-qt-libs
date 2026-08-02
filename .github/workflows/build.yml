@@ -1,0 +1,195 @@
+name: build
+
+on:
+    workflow_dispatch:
+        inputs:
+            ida_version:
+                description: "IDA version from matrix.yaml (for example, 9.4.0)"
+                required: true
+    push:
+        tags:
+            - "ida-*-qt-*-win64"
+
+concurrency:
+    group: ${{ github.workflow }}-${{ inputs.ida_version || github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: write
+
+jobs:
+    resolve:
+        runs-on: ubuntu-latest
+        outputs:
+            ida_version: ${{ steps.pick.outputs.ida_version }}
+        steps:
+            - uses: actions/checkout@v5
+
+            - name: Resolve target IDA version
+              id: pick
+              env:
+                  REQUESTED: ${{ inputs.ida_version }}
+              run: |
+                  if [ -n "$REQUESTED" ]; then
+                    VERSION="$REQUESTED"
+                  else
+                    # Tag form: ida-<ida_version>-qt-<qt_version>-win64
+                    TAG="${GITHUB_REF#refs/tags/}"
+                    VERSION="${TAG#ida-}"
+                    VERSION="${VERSION%%-qt-*}"
+                  fi
+                  echo "ida_version=$VERSION" >> "$GITHUB_OUTPUT"
+                  echo "Building for IDA $VERSION"
+
+    build:
+        needs: resolve
+        runs-on: windows-2022
+        steps:
+            - uses: actions/checkout@v5
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: "3.11"
+
+            - name: Install
+              run: python -m pip install -e ".[dev]"
+
+            - uses: ilammy/msvc-dev-cmd@v1
+              with:
+                  arch: x64
+
+            - name: Install Ninja
+              run: choco install ninja --no-progress -y
+
+            - name: Record MSVC toolset
+              id: toolset
+              shell: bash
+              run: echo "version=${VCToolsVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
+            - name: Cache Qt source archive
+              uses: actions/cache@v4
+              with:
+                  path: work/cache
+                  key: qtbase-${{ needs.resolve.outputs.ida_version }}
+
+            # Roughly 60-90 minutes from cold. The archive is cached; the build
+            # tree is not, because Qt's install step is what we actually need.
+            - name: Build Qt
+              run: >
+                  python -m tools.build_qt
+                  --ida-version ${{ needs.resolve.outputs.ida_version }}
+                  --work work
+
+            - name: Package
+              shell: bash
+              run: |
+                  SRC=$(ls -d work/src/qtbase-everywhere-src-*)
+                  python -m tools.package \
+                    --ida-version "${{ needs.resolve.outputs.ida_version }}" \
+                    --prefix work/prefix \
+                    --source "$SRC" \
+                    --out artifacts \
+                    --toolset "${{ steps.toolset.outputs.version }}" \
+                    --recipe-sha "$GITHUB_SHA"
+
+            - name: Link test
+              shell: bash
+              run: |
+                  ZIP=$(ls artifacts/*.zip)
+                  python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall('staging')" "$ZIP"
+                  ARTIFACT=$(ls -d staging/ida-*)
+                  cmake -S tests/link_test -B work/linktest -G Ninja \
+                    -DIDA_QT="$(cd "$ARTIFACT" && pwd -W 2>/dev/null || pwd)"
+                  cmake --build work/linktest
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: ida-qt-${{ needs.resolve.outputs.ida_version }}-win64
+                  path: |
+                      artifacts/*.zip
+                      artifacts/SHA256SUMS
+
+    # The ABI diff needs llvm-nm, not MSVC, and llvm-nm reads COFF archives
+    # fine on Linux. Running it here keeps the Windows job focused on building.
+    abi-report:
+        needs: [resolve, build]
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v5
+
+            - uses: actions/setup-python@v5
+              with:
+                  python-version: "3.11"
+
+            - name: Install
+              run: |
+                  python -m pip install -e ".[dev]"
+                  sudo apt-get update
+                  sudo apt-get install -y llvm
+
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ida-qt-${{ needs.resolve.outputs.ida_version }}-win64
+                  path: artifacts
+
+            - name: Extract built libraries
+              run: |
+                  python -c "import glob, zipfile; zipfile.ZipFile(glob.glob('artifacts/*.zip')[0]).extractall('built')"
+
+            - name: Fetch reference libraries
+              run: |
+                  REF=$(python -c "
+                  import pathlib
+                  from tools.matrix import find_release, load_matrix
+                  release = find_release(
+                      load_matrix(pathlib.Path('matrix.yaml')),
+                      '${{ needs.resolve.outputs.ida_version }}',
+                  )
+                  print(release.golden_libs_ref)
+                  ")
+                  echo "Reference tag: $REF"
+                  git clone --quiet --depth 1 --branch "$REF" \
+                    https://github.com/HexRaysSA/ida-sdk.git golden-sdk
+
+            - name: ABI report
+              run: |
+                  python -m tools.abi_report \
+                    --ida-version "${{ needs.resolve.outputs.ida_version }}" \
+                    --built-libs "$(ls -d built/ida-*/lib)" \
+                    --golden-libs golden-sdk/src/lib/x64_win_qt \
+                    --out abi-report.md
+
+            - name: Summarise
+              run: cat abi-report.md >> "$GITHUB_STEP_SUMMARY"
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: abi-report-${{ needs.resolve.outputs.ida_version }}
+                  path: abi-report.md
+
+    release:
+        needs: [resolve, build, abi-report]
+        if: startsWith(github.ref, 'refs/tags/ida-')
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/download-artifact@v4
+              with:
+                  name: ida-qt-${{ needs.resolve.outputs.ida_version }}-win64
+                  path: artifacts
+
+            - uses: actions/download-artifact@v4
+              with:
+                  name: abi-report-${{ needs.resolve.outputs.ida_version }}
+                  path: artifacts
+
+            - uses: softprops/action-gh-release@v2
+              with:
+                  files: |
+                      artifacts/*.zip
+                      artifacts/SHA256SUMS
+                      artifacts/abi-report.md
+                  body_path: artifacts/abi-report.md
+                  draft: false
+                  generate_release_notes: false
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

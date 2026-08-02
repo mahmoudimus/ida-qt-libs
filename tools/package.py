@@ -14,7 +14,7 @@ import pathlib
 import sys
 import zipfile
 
-from tools.build_qt import DEVIATIONS
+from tools.build_qt import DEVIATIONS, configure_args
 from tools.fetch_source import sha256_file
 from tools.matrix import Release, find_release, load_matrix, qt_source_url, tag_name
 
@@ -141,12 +141,20 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
 
     release = find_release(load_matrix(options.matrix), options.ida_version)
+
+    # Reconstruct the configure line from the same function the build driver
+    # uses, so BUILDINFO.json cannot drift from the recipe that produced these
+    # libraries.
+    configure_command = options.configure_command.split() or configure_args(
+        release, options.source, options.prefix.parent / "build", options.prefix
+    )
+
     archive = package(
         options.prefix,
         options.source,
         release,
         options.out,
-        configure_command=options.configure_command.split(),
+        configure_command=configure_command,
         toolset=options.toolset,
         recipe_sha=options.recipe_sha,
     )
