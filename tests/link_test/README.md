@@ -27,6 +27,12 @@ the headers were configured. The fixture uses it, and plugins should too.
 Whether the namespace is inline has no effect on the ABI — an inline namespace
 mangles identically — so it cannot be detected from IDA's shipped binaries.
 
+## /Zc:__cplusplus
+
+MSVC reports `__cplusplus` as `199711L` regardless of `-std:c++17` unless
+`/Zc:__cplusplus` is passed, and Qt's `qcompilerdetection.h` hard-errors on it.
+The fixture sets it for MSVC; consumers must too.
+
 ```cmd
 cmake -S . -B build -G Ninja -DIDA_QT=C:\path\to\ida-9.4.0-qt-6.8.2-win64
 cmake --build build

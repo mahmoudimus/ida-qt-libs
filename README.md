@@ -12,6 +12,7 @@ authors. A drop-in replacement for the `lib/x64_win_qt` directory that IDA SDK
 - [Quick start](#quick-start)
 - [Using it from setup.py](#using-it-from-setuppy)
 - [Using it from CMake](#using-it-from-cmake)
+- [The /Zc:__cplusplus flag](#the-zc__cplusplus-flag)
 - [The namespace, on the consumer side](#the-namespace-on-the-consumer-side)
 - [What is in a release](#what-is-in-a-release)
 - [Verifying an artifact](#verifying-an-artifact)
@@ -82,7 +83,13 @@ library_dirs.append(IDA_QT / "lib")
 
 # Qt's headers read QT_NAMESPACE to decide which namespace to open.
 define_macros.append(("QT_NAMESPACE", "QT"))
+
+# Required on MSVC. Qt's qcompilerdetection.h hard-errors without it.
+extra_compile_args.append("/Zc:__cplusplus")
 ```
+
+On Windows that leaves `extra_compile_args` looking like
+`["/TP", "/EHa", "/Zc:__cplusplus"]`.
 
 ## Using it from CMake
 
@@ -93,7 +100,26 @@ target_include_directories(my_plugin PRIVATE "${IDA_QT}/include")
 target_link_directories(my_plugin PRIVATE "${IDA_QT}/lib")
 target_compile_definitions(my_plugin PRIVATE QT_NAMESPACE=QT)
 target_link_libraries(my_plugin PRIVATE Qt6Core Qt6Gui Qt6Widgets Qt6PrintSupport)
+
+# Required on MSVC - see below.
+if(MSVC)
+    target_compile_options(my_plugin PRIVATE /Zc:__cplusplus)
+endif()
 ```
+
+## The /Zc:__cplusplus flag
+
+MSVC reports `__cplusplus` as `199711L` no matter which `-std:c++NN` you pass,
+unless you also pass `/Zc:__cplusplus`. Qt's `qcompilerdetection.h` checks that
+value and hard-errors:
+
+```
+fatal error C1189: #error: "Qt requires a C++17 compiler, and a suitable value
+for __cplusplus. On MSVC, you must pass the /Zc:__cplusplus option"
+```
+
+This is not specific to these libraries — it applies to any MSVC build against
+Qt 6 headers — but it will be the first thing you hit, so it is called out here.
 
 ## The namespace, on the consumer side
 

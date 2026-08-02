@@ -19,6 +19,14 @@ target_link_directories(link_test PRIVATE "${IDA_QT}/lib")
 # QT_NAMESPACE to decide which namespace to open.
 target_compile_definitions(link_test PRIVATE QT_NAMESPACE=QT)
 
+# MSVC reports __cplusplus as 199711L regardless of -std:c++17 unless this is
+# passed, and Qt's qcompilerdetection.h hard-errors on it:
+#   fatal error C1189: Qt requires a C++17 compiler, and a suitable value for
+#   __cplusplus. On MSVC, you must pass the /Zc:__cplusplus option
+if(MSVC)
+    target_compile_options(link_test PRIVATE /Zc:__cplusplus)
+endif()
+
 target_link_libraries(link_test PRIVATE
     Qt6Core
     Qt6Gui
