@@ -1,0 +1,31 @@
+# Which IDA releases this repo builds Qt import libraries for.
+#
+# qt_version is recorded from the Qt library that the IDA release actually
+# ships, never from SDK documentation. SDK 9.3's README claims Qt 6.5.3, which
+# its own shipped artifacts contradict.
+#
+# golden_libs_ref names the HexRaysSA/ida-sdk tag that still carries
+# src/lib/x64_win_qt, used as the ABI reference. 9.4 ships none, so it borrows
+# 9.3's.
+#
+# Adding a new IDA release should be a one-entry PR.
+releases:
+  - ida_version: "9.3"
+    sdk_tag: "v9.3.1-sdk.1"
+    qt_version: "6.8.2"
+    qt_sha256: "012043ce6d411e6e8a91fdc4e05e6bedcfa10fcb1347d3c33908f7fdd10dfe05"
+    vs_version: "2022"
+    golden_libs_ref: "v9.3.1-sdk.1"
+    strict_abi: false
+    modules_required: ["Core", "Gui", "Widgets", "PrintSupport"]
+    modules_optional: ["OpenGL", "OpenGLWidgets", "Network", "Xml", "DBus"]
+
+  - ida_version: "9.4.0"
+    sdk_tag: "v9.4.0-release"
+    qt_version: "6.8.2"
+    qt_sha256: "012043ce6d411e6e8a91fdc4e05e6bedcfa10fcb1347d3c33908f7fdd10dfe05"
+    vs_version: "2022"
+    golden_libs_ref: "v9.3.1-sdk.1"
+    strict_abi: false
+    modules_required: ["Core", "Gui", "Widgets", "PrintSupport"]
+    modules_optional: ["OpenGL", "OpenGLWidgets", "Network", "Xml", "DBus"]
