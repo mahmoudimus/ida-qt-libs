@@ -1,0 +1,218 @@
+# ida-qt-libs
+
+[![tests](https://github.com/mahmoudimus/ida-qt-libs/actions/workflows/tests.yml/badge.svg)](https://github.com/mahmoudimus/ida-qt-libs/actions/workflows/tests.yml)
+
+Prebuilt, namespaced Qt6 import libraries and headers for IDA Pro plugin
+authors. A drop-in replacement for the `lib/x64_win_qt` directory that IDA SDK
+9.4 stopped shipping.
+
+## Table of contents
+
+- [Why this exists](#why-this-exists)
+- [Quick start](#quick-start)
+- [Using it from setup.py](#using-it-from-setuppy)
+- [Using it from CMake](#using-it-from-cmake)
+- [The namespace, on the consumer side](#the-namespace-on-the-consumer-side)
+- [What is in a release](#what-is-in-a-release)
+- [Verifying an artifact](#verifying-an-artifact)
+- [Supported releases](#supported-releases)
+- [Adding a new IDA release](#adding-a-new-ida-release)
+- [How these are built](#how-these-are-built)
+- [Licensing](#licensing)
+- [Acknowledgements](#acknowledgements)
+
+## Why this exists
+
+IDA builds Qt with `-DQT_NAMESPACE=QT`, so every Qt symbol lives in
+`namespace QT`. A stock, vcpkg, or aqt Qt6 will not link against it — the
+mangled names do not match. IDA's own `ida` executable carries 2,667 undefined
+`QT`-namespaced Qt imports and zero un-namespaced ones.
+
+Through IDA SDK 9.3, Hex-Rays shipped matching import libraries in
+`src/lib/x64_win_qt`:
+
+| SDK tag | `x64_win_qt` |
+|---|---|
+| `v9.2` | present |
+| `v9.3` | present |
+| `v9.3.1-sdk.1` | present |
+| `v9.4.0-release` | **absent** |
+
+Since 9.4 you have to build Qt yourself, which takes 1-2 hours per machine.
+This repo does that in CI and publishes the result.
+
+## Quick start
+
+Download and verify a release:
+
+```bash
+python -m tools.fetch_ida_qt --tag ida-9.4.0-qt-6.8.2-win64 --dest ./ida-qt
+```
+
+Or by hand:
+
+```bash
+TAG=ida-9.4.0-qt-6.8.2-win64
+curl -LO "https://github.com/mahmoudimus/ida-qt-libs/releases/download/$TAG/$TAG.zip"
+curl -LO "https://github.com/mahmoudimus/ida-qt-libs/releases/download/$TAG/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+unzip "$TAG.zip"
+```
+
+## Using it from setup.py
+
+Replace a hardcoded SDK path:
+
+```python
+# Before: relies on lib/x64_win_qt, which SDK 9.4 no longer ships.
+library_dirs.append(IDA_SDK / "lib" / "x64_win_qt")
+```
+
+with an extracted release:
+
+```python
+import os
+import pathlib
+
+# Point IDA_QT at an extracted ida-qt-libs release.
+IDA_QT = pathlib.Path(os.environ["IDA_QT"])
+
+include_dirs.append(IDA_QT / "include")
+library_dirs.append(IDA_QT / "lib")
+
+# Qt's headers read QT_NAMESPACE to decide which namespace to open.
+define_macros.append(("QT_NAMESPACE", "QT"))
+```
+
+## Using it from CMake
+
+```cmake
+set(IDA_QT "$ENV{IDA_QT}")
+
+target_include_directories(my_plugin PRIVATE "${IDA_QT}/include")
+target_link_directories(my_plugin PRIVATE "${IDA_QT}/lib")
+target_compile_definitions(my_plugin PRIVATE QT_NAMESPACE=QT)
+target_link_libraries(my_plugin PRIVATE Qt6Core Qt6Gui Qt6Widgets Qt6PrintSupport)
+```
+
+## The namespace, on the consumer side
+
+Defining `QT_NAMESPACE=QT` is necessary but not sufficient. `QT_BEGIN_NAMESPACE`
+only opens `namespace QT` *inside* Qt's own headers; your code sits outside it,
+so unqualified `QString` does not resolve on its own.
+
+Use Qt's own macro once, after the includes:
+
+```cpp
+#include <QtCore/QString>
+#include <QtWidgets/QWidget>
+
+QT_USE_NAMESPACE   // `using namespace ::QT;`, or nothing for an inline build
+
+QString hello = QStringLiteral("hi");
+```
+
+`QT_USE_NAMESPACE` is the portable spelling: Qt expands it to
+`using namespace ::QT;` for a plain namespace build and to nothing at all for an
+inline one (`-DQT_INLINE_NAMESPACE`). Alternatively, qualify explicitly with
+`QT::QString` or `QT_PREPEND_NAMESPACE(QString)`.
+
+Whether the namespace is inline has no effect on the ABI — an inline namespace
+mangles identically — so it cannot be detected from IDA's shipped binaries.
+
+## What is in a release
+
+```
+ida-9.4.0-qt-6.8.2-win64/
+├── lib/            # Qt6Core.lib, Qt6Gui.lib, Qt6Widgets.lib, Qt6PrintSupport.lib, ...
+├── include/        # QtCore/, QtGui/, QtWidgets/, ...
+├── LICENSES/       # Qt's own license texts, copied from the source tree
+└── BUILDINFO.json  # Qt version, source checksum, toolset, configure command
+```
+
+**No DLLs.** Plugins load into IDA's process and resolve Qt from IDA's own
+installation at runtime. Shipping DLLs would add no capability while risking
+users shadowing IDA's binaries with a subtly different build — and the original
+`x64_win_qt` shipped import libraries only, too.
+
+`Core`, `Gui`, `Widgets`, and `PrintSupport` are guaranteed: packaging fails if
+any is missing, because without them the artifact is not a drop-in replacement.
+`OpenGL`, `OpenGLWidgets`, `Network`, `Xml`, and `DBus` are included when the
+build produces them.
+
+## Verifying an artifact
+
+Every release includes `SHA256SUMS` and an `abi-report.md` diffing the built
+symbols against the last import libraries Hex-Rays shipped
+(`HexRaysSA/ida-sdk@v9.3.1-sdk.1`). Missing symbols are flagged as regressions;
+added symbols are normal when Qt grows its API.
+
+For reference, those shipped libraries contain 7,955 / 9,827 / 8,450 / 471
+distinct `QT`-namespaced symbols for Core / Gui / Widgets / PrintSupport.
+
+## Supported releases
+
+| IDA | Qt | Tag |
+|---|---|---|
+| 9.3 | 6.8.2 | `ida-9.3-qt-6.8.2-win64` |
+| 9.4.0 | 6.8.2 | `ida-9.4.0-qt-6.8.2-win64` |
+
+Windows x64 only. On Linux and macOS, plugins link against IDA's own bundled Qt
+directly.
+
+## Adding a new IDA release
+
+Add one entry to [`matrix.yaml`](./matrix.yaml). Read the Qt version off the
+**shipped IDA binary**, never from the SDK docs — SDK 9.3's README claims Qt
+6.5.3 while its own shipped artifacts are 6.8.x.
+
+```bash
+# macOS: which Qt does this IDA actually ship?
+plutil -p "/Applications/IDA Professional 9.4.app/Contents/Frameworks/QtCore.framework/Resources/Info.plist" \
+  | grep CFBundleVersion
+
+# Is the namespace still QT? Expect many hits, then zero.
+IDA="/Applications/IDA Professional 9.4.app/Contents/MacOS/ida"
+nm -u "$IDA" | grep -cE '_ZN2QT|_ZNK2QT'
+nm -u "$IDA" | grep -cE '_ZN7QString|_ZN7QWidget'
+```
+
+A scheduled job opens an issue when `HexRaysSA/ida-sdk` publishes a release the
+matrix does not cover, so new IDA versions do not sit unnoticed.
+
+## How these are built
+
+`qtbase` is fetched from `download.qt.io` at a pinned checksum and configured
+with Qt's own defaults plus the namespace:
+
+```
+cmake -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+      -DQT_NAMESPACE=QT -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF \
+      -DCMAKE_INSTALL_PREFIX=<prefix> <source>
+```
+
+Only `qtbase` is fetched (~48 MB), not `qt-everywhere` (~994 MB); every module
+shipped here lives in qtbase, including PrintSupport.
+
+Features are **not** speculatively disabled. Hex-Rays publishes no build recipe,
+so a guessed feature-flag list would risk ABI drift against the Qt that IDA
+actually links. `printsupport` in particular stays enabled, because
+`Qt6PrintSupport.lib` shipped in every historical `x64_win_qt`.
+
+## Licensing
+
+Qt is licensed under the LGPLv3. Each release bundles Qt's own `LICENSES/`
+directory, and `BUILDINFO.json` records the exact source URL and checksum so the
+corresponding source is always identifiable. Because these artifacts contain no
+Qt DLLs and consumers link against IDA's own Qt at runtime, the LGPL relinking
+obligation is satisfied by construction.
+
+This repository's own scripts and workflows are MIT licensed.
+
+## Acknowledgements
+
+[`allthingsida/ida-cmake`](https://github.com/allthingsida/ida-cmake) solves the
+adjacent problem of building Qt for IDA plugin development inside a CMake tree.
+It is an independent project under a different license; this repo shares no code
+with it, and its existence corroborates the Qt version and namespace findings
+documented here.
