@@ -9,9 +9,10 @@ authors. A drop-in replacement for the `lib/x64_win_qt` directory that IDA SDK
 ## Table of contents
 
 - [Why this exists](#why-this-exists)
+- [Do you actually need this?](#do-you-actually-need-this)
 - [Quick start](#quick-start)
-- [Using it from setup.py](#using-it-from-setuppy)
 - [Using it from CMake](#using-it-from-cmake)
+- [Using it from setup.py](#using-it-from-setuppy)
 - [Required MSVC flags](#required-msvc-flags)
 - [The namespace, on the consumer side](#the-namespace-on-the-consumer-side)
 - [What is in a release](#what-is-in-a-release)
@@ -43,6 +44,40 @@ Through IDA SDK 9.3, Hex-Rays shipped matching import libraries in
 Since 9.4 you have to build Qt yourself, which takes 1-2 hours per machine.
 This repo does that in CI and publishes the result.
 
+## Do you actually need this?
+
+Probably not. Check before wiring it in — the `x64_win_qt` line travels between
+IDA plugin projects as boilerplate, and an unused `library_dirs` entry stays
+silently harmless right up until SDK 9.4 deletes the directory.
+
+**You do need it** if you are building a **native C++ plugin whose code calls
+Qt APIs** — custom widgets, `Q_OBJECT` classes, anything touching `QWidget`,
+`QString`, or the SDK's `__QT__` interop declarations. Hex-Rays' own `qwindow`
+and `qproject` samples are this shape. On Windows those calls cannot link
+without import libraries, and since SDK 9.4 there are none to link against.
+
+**You do not need it** if:
+
+- **You are writing Python.** Use PySide6 or PyQt. Hex-Rays say so themselves in
+  `qwindow.cpp`: *"we discourage … using Qt widgets from C++ … Please consider
+  using PyQt to create Qt widgets, it is more robust and does not suffer from
+  these problems."*
+- **Your C++ never references a Qt symbol.** Casting `TWidget*` to `QWidget*`
+  costs nothing; *calling methods* on the result is what needs Qt.
+- **You are on Linux or macOS.** ELF and Mach-O resolve undefined symbols
+  against the host process at load time, so no import libraries exist or are
+  needed. This project is Windows-only for that reason, not by neglect.
+
+Two real examples, both of which turned out **not** to need it:
+
+| Project | Declared | Referenced a Qt symbol? |
+|---|---|---|
+| [d810-ng](https://github.com/w00tzenheimer/d810-ng) | linked `Qt6Core/Gui/Widgets` | no — removing them links clean, and the `.pyd` import tables are unchanged |
+| [ida-sigmaker](https://github.com/mahmoudimus/ida-sigmaker) | added the search path, linked nothing | no |
+
+The cheap test: drop Qt from your link line and rebuild. If it links, you never
+needed it.
+
 ## Quick start
 
 Download and verify a release:
@@ -61,7 +96,57 @@ sha256sum --check --ignore-missing SHA256SUMS
 unzip "$TAG.zip"
 ```
 
+## Using it from CMake
+
+This is the primary case: native C++ plugins are the ones that genuinely need
+import libraries.
+
+```cmake
+set(IDA_QT "$ENV{IDA_QT}")
+
+target_include_directories(my_plugin PRIVATE "${IDA_QT}/include")
+target_link_directories(my_plugin PRIVATE "${IDA_QT}/lib")
+target_compile_definitions(my_plugin PRIVATE QT_NAMESPACE=QT)
+target_link_libraries(my_plugin PRIVATE Qt6Core Qt6Gui Qt6Widgets Qt6PrintSupport)
+
+# Required on MSVC - see below.
+if(MSVC)
+    target_compile_options(my_plugin PRIVATE /Zc:__cplusplus /permissive-)
+endif()
+```
+
+### Limitation: `find_package(Qt6)` does not work
+
+Releases ship `include/` and `lib/` only. They do **not** contain Qt's CMake
+package files (`lib/cmake/Qt6*`) or the host tools (`moc`, `rcc`, `uic`), so
+`find_package(Qt6 ...)` will not locate them. Use the explicit paths above.
+
+This matters if you build through the IDA SDK's own CMake. `idasdkConfig.cmake`
+does:
+
+```cmake
+find_package(Qt6 QUIET COMPONENTS Core Gui Widgets)
+```
+
+and **silently skips the target** when it fails — so an `ida_add_plugin(TYPE QT ...)`
+target will report `Qt6 ... not found; target skipped` rather than erroring.
+If a Qt plugin quietly fails to build, this is why.
+
+Supporting `find_package` properly would mean shipping Qt's CMake config plus
+`moc`/`rcc`/`uic` for `AUTOMOC`, and those tools link `Qt6Core.dll` — which
+would reintroduce the DLL redistribution this project deliberately avoids. It
+is not done yet, and the tradeoff is open. If you need it, please
+[open an issue](https://github.com/mahmoudimus/ida-qt-libs/issues) saying
+whether your plugin uses `Q_OBJECT`, since that decides whether `AUTOMOC` is
+required.
+
 ## Using it from setup.py
+
+Uncommon — see [Do you actually need this?](#do-you-actually-need-this). A
+Python extension needs Qt import libraries only when its own C++ calls Qt: for
+instance bridging a PySide6 widget into C++ via `shiboken6.getCppPointer`, or
+using the SDK's `__QT__` interop declarations. If the extension exists for
+speed, it almost certainly touches no Qt at all.
 
 Replace a hardcoded SDK path:
 
@@ -93,21 +178,8 @@ On Windows that leaves `extra_compile_args` looking like
 `["/TP", "/EHa", "/Zc:__cplusplus", "/permissive-"]`. See
 [Required MSVC flags](#required-msvc-flags) for why both are mandatory.
 
-## Using it from CMake
-
-```cmake
-set(IDA_QT "$ENV{IDA_QT}")
-
-target_include_directories(my_plugin PRIVATE "${IDA_QT}/include")
-target_link_directories(my_plugin PRIVATE "${IDA_QT}/lib")
-target_compile_definitions(my_plugin PRIVATE QT_NAMESPACE=QT)
-target_link_libraries(my_plugin PRIVATE Qt6Core Qt6Gui Qt6Widgets Qt6PrintSupport)
-
-# Required on MSVC - see below.
-if(MSVC)
-    target_compile_options(my_plugin PRIVATE /Zc:__cplusplus /permissive-)
-endif()
-```
+A complete, buildable version — `setup.py` plus a small extension that really
+does call Qt — is in [`examples/qt-extension`](./examples/qt-extension).
 
 ## Required MSVC flags
 

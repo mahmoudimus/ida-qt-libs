@@ -29,7 +29,24 @@ All notable user-visible changes are documented here. The format is based on
   `QTreeView::drawBranches`, `QColumnView::createColumn` and four `QHeaderView`
   methods sit one vtable slot below where IDA's runtime dispatches them.
 
+### Documentation
+
+- **Reframed around native C++ plugins**, which are the only consumers that
+  genuinely need import libraries. A "Do you actually need this?" section now
+  states the test up front, because the `x64_win_qt` line propagates between IDA
+  plugin projects as boilerplate: both `d810-ng` and `ida-sigmaker` referenced it
+  while linking no Qt symbol at all. CMake now leads; `setup.py` is documented as
+  the uncommon case.
+
 ### Known issues
+
+- **`find_package(Qt6)` is not supported.** Releases carry `include/` and `lib/`
+  only, without Qt's CMake package files or the `moc`/`rcc`/`uic` host tools, so
+  explicit include and library paths are required. This is easy to miss when
+  building through the IDA SDK's own CMake, where `idasdkConfig.cmake` calls
+  `find_package(Qt6 QUIET ...)` and silently skips the target. Supporting it
+  would mean shipping host tools that link `Qt6Core.dll`, reintroducing the DLL
+  redistribution this project avoids; the tradeoff is open.
 
 - **Behavioural Hex-Rays patches, if any, are not reproduced.** The ABI report
   compares exported symbols, so a change to the body of an existing function is
