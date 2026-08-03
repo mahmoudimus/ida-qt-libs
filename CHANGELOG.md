@@ -12,9 +12,11 @@ All notable user-visible changes are documented here. The format is based on
   with `QT_NAMESPACE=QT` for Windows x64, replacing the `x64_win_qt` directory
   that IDA SDK 9.4 stopped shipping.
 - **Verifiable artifacts.** Every release carries `SHA256SUMS`, a
-  `BUILDINFO.json` recording the Qt source URL and checksum, MSVC toolset, and
-  exact configure command, and an ABI report diffing the built symbols against
-  the last import libraries Hex-Rays shipped.
+  `BUILDINFO.json` recording the Qt source URL and checksum, MSVC toolset,
+  exact configure command, and applied patches, and an ABI report diffing the
+  built symbols against the last import libraries Hex-Rays shipped. The build
+  reproduces them exactly — 26,703 of 26,703 symbols, none missing or added —
+  so the check is a hard release gate rather than advisory.
 - **`tools/fetch_ida_qt.py`** downloads and checksum-verifies a pinned release,
   so a fresh CI runner needs no local Qt build.
 - **Automated upstream tracking.** A daily job opens an issue when

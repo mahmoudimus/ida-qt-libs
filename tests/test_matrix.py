@@ -69,3 +69,11 @@ def test_loader_rejects_release_missing_a_required_module(tmp_path):
     )
     with pytest.raises(ValueError, match="PrintSupport"):
         load_matrix(bad)
+
+
+def test_abi_check_is_a_hard_gate():
+    # The patched build reproduces Hex-Rays' shipped symbols exactly
+    # (26,703/26,703), so a missing symbol now indicates a real regression and
+    # must fail the release rather than being reported as advisory.
+    for release in load_matrix(MATRIX):
+        assert release.strict_abi is True

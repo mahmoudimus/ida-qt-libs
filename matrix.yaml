@@ -16,7 +16,7 @@ releases:
     qt_sha256: "012043ce6d411e6e8a91fdc4e05e6bedcfa10fcb1347d3c33908f7fdd10dfe05"
     vs_version: "2022"
     golden_libs_ref: "v9.3.1-sdk.1"
-    strict_abi: false
+    strict_abi: true
     modules_required: ["Core", "Gui", "Widgets", "PrintSupport"]
     modules_optional: ["OpenGL", "OpenGLWidgets", "Network", "Xml", "DBus"]
 
@@ -26,6 +26,6 @@ releases:
     qt_sha256: "012043ce6d411e6e8a91fdc4e05e6bedcfa10fcb1347d3c33908f7fdd10dfe05"
     vs_version: "2022"
     golden_libs_ref: "v9.3.1-sdk.1"
-    strict_abi: false
+    strict_abi: true
     modules_required: ["Core", "Gui", "Widgets", "PrintSupport"]
     modules_optional: ["OpenGL", "OpenGLWidgets", "Network", "Xml", "DBus"]

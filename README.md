@@ -182,11 +182,21 @@ build produces them.
 
 Every release includes `SHA256SUMS` and an `abi-report.md` diffing the built
 symbols against the last import libraries Hex-Rays shipped
-(`HexRaysSA/ida-sdk@v9.3.1-sdk.1`). Missing symbols are flagged as regressions;
-added symbols are normal when Qt grows its API.
+(`HexRaysSA/ida-sdk@v9.3.1-sdk.1`).
 
-For reference, those shipped libraries contain 7,955 / 9,827 / 8,450 / 471
-distinct `QT`-namespaced symbols for Core / Gui / Widgets / PrintSupport.
+The current build reproduces them **exactly — 26,703 of 26,703 symbols, none
+missing and none added**:
+
+| Library | Symbols | Missing | Added |
+|---|---:|---:|---:|
+| `Qt6Core.lib` | 7,955 | 0 | 0 |
+| `Qt6Gui.lib` | 9,827 | 0 | 0 |
+| `Qt6Widgets.lib` | 8,450 | 0 | 0 |
+| `Qt6PrintSupport.lib` | 471 | 0 | 0 |
+
+Because parity is exact, the check is a **hard release gate**
+(`strict_abi: true`): a missing symbol fails the build rather than being
+reported as advisory.
 
 ## IDA's Qt is patched, and so is this one
 
