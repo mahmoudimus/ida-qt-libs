@@ -16,7 +16,7 @@ authors. A drop-in replacement for the `lib/x64_win_qt` directory that IDA SDK
 - [The namespace, on the consumer side](#the-namespace-on-the-consumer-side)
 - [What is in a release](#what-is-in-a-release)
 - [Verifying an artifact](#verifying-an-artifact)
-- [Known limitation: IDA's Qt is patched](#known-limitation-idas-qt-is-patched)
+- [IDA's Qt is patched, and so is this one](#idas-qt-is-patched-and-so-is-this-one)
 - [Supported releases](#supported-releases)
 - [Adding a new IDA release](#adding-a-new-ida-release)
 - [How these are built](#how-these-are-built)
@@ -188,39 +188,43 @@ added symbols are normal when Qt grows its API.
 For reference, those shipped libraries contain 7,955 / 9,827 / 8,450 / 471
 distinct `QT`-namespaced symbols for Core / Gui / Widgets / PrintSupport.
 
-## Known limitation: IDA's Qt is patched
+## IDA's Qt is patched, and so is this one
 
-These libraries reproduce **26,701 of the 26,703** symbols in the last
-`x64_win_qt` Hex-Rays shipped, with nothing added. The two exceptions are not
-build-configuration differences — they are Hex-Rays modifications to Qt itself,
-present on Windows and macOS alike:
+IDA does not link a stock Qt. Two Hex-Rays modifications are visible in the
+import libraries they shipped through SDK 9.3, and the identical mangled
+symbols appear in IDA 9.1's Qt **5.15.2** libraries, so both predate the Qt 5 to
+Qt 6 migration:
 
-| Symbol | In stock Qt 6.8.2 | In IDA's Qt |
+| Symbol | Stock Qt | IDA's Qt |
 |---|---|---|
 | `qt_tlw_for_window(QWindow *)` | defined in `qapplication.cpp` with no export macro and no header declaration | exported from `Qt6Widgets` |
-| `QAbstractItemView::openEditor(const QModelIndex &, QEvent *)` | only `bool QAbstractItemViewPrivate::openEditor(...)`, non-virtual, on the private class | **public virtual**, returns `void`, on the public class |
+| `QAbstractItemView::openEditor(const QModelIndex &, QEvent *)` | only `bool QAbstractItemViewPrivate::openEditor(...)`, non-virtual, private class | **public virtual**, returns `void`, public class |
 
-Two consequences:
+This build reapplies both, taken from Hex-Rays' own published LGPL source
+archive for IDA 8.4 and re-anchored onto Qt 6.8.2 (their surrounding code is
+unchanged in all three places). See [`tools/patches.py`](./tools/patches.py);
+every release records them in `BUILDINFO.json`.
 
-**Calling either function fails to link.** That is a loud, safe failure — you
-get an unresolved external, not a crash.
+**`openEditor` must stay last in the class.** Measured against IDA 9.4's shipped
+`QtWidgets`, it occupies vtable slot 96 of 97 — the final slot. Omitting it
+shifts every virtual that derived classes declare afterwards by one:
 
-**Subclassing item views is risky.** `openEditor` being virtual means
-`QAbstractItemView`'s vtable in IDA's Qt has a slot that stock headers do not
-declare. A plugin that derives from `QAbstractItemView` or its descendants
-(`QListView`, `QTableView`, `QTreeView`, `QColumnView`) and overrides virtuals
-can therefore compute different slot indices than IDA's runtime expects, which
-dispatches the wrong function. Plugins that merely *use* item views — construct
-them, set models, connect signals — are unaffected.
+| Class | Slots | Virtuals after `openEditor` |
+|---|---:|---|
+| `QAbstractItemView`, `QListView`, `QTableView` | 97 | — |
+| `QTreeView` | 99 | `drawRow`, `drawBranches` |
+| `QColumnView` | 98 | `createColumn` |
+| `QHeaderView` | 101 | `paintSection`, `sectionSizeFromContents`, `initStyleOptionForIndex`, `initStyleOption` |
 
-*Verified:* both symbols are absent from a stock build and present in IDA's, and
-the MSVC mangling `?openEditor@QAbstractItemView@QT@@U...` marks it public
-virtual (`U`). *Not measured:* the exact vtable slot index, and therefore
-whether a given subclass is actually affected — IDA's macOS binaries use chained
-fixups, so vtable entries could not be read directly.
+Without the patch, a plugin overriding any of those seven methods dispatches to
+the wrong function. With it, the vtables match.
 
-If you need either function or subclass an item view, build Qt against IDA's own
-patched sources. For everything else these libraries are equivalent.
+**What this does not prove.** The symbol diff only detects patches that change
+the exported symbol set; a Hex-Rays change to the body of an existing function
+is invisible to it. Hex-Rays has
+[committed](https://community.hex-rays.com/t/ida-pro-9-1-and-qt-any-updates/212)
+to publishing a Qt 6.8 source archive but had not done so at the time of
+writing. When they do, these patches should be replaced with theirs verbatim.
 
 ## Supported releases
 
@@ -266,10 +270,13 @@ cmake -GNinja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
 Only `qtbase` is fetched (~48 MB), not `qt-everywhere` (~994 MB); every module
 shipped here lives in qtbase, including PrintSupport.
 
-Features are **not** speculatively disabled. Hex-Rays publishes no build recipe,
-so a guessed feature-flag list would risk ABI drift against the Qt that IDA
-actually links. `printsupport` in particular stays enabled, because
-`Qt6PrintSupport.lib` shipped in every historical `x64_win_qt`.
+Features are **not** speculatively disabled. `printsupport` in particular stays
+enabled, because `Qt6PrintSupport.lib` shipped in every historical
+`x64_win_qt`. Hex-Rays' own Qt 5 build script corroborates this — it passes
+`-qtnamespace QT` and `-nomake tests` and disables nothing else of consequence.
+
+Hex-Rays' two source patches are then applied; see
+[above](#idas-qt-is-patched-and-so-is-this-one).
 
 ## Licensing
 

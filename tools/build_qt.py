@@ -16,6 +16,7 @@ import sys
 
 from tools.fetch_source import extract, fetch_qtbase
 from tools.matrix import Release, find_release, load_matrix
+from tools.patches import apply_all as apply_patches
 
 # Departures from a stock Qt build, recorded in BUILDINFO.json so consumers can
 # audit exactly how these libraries differ from an off-the-shelf Qt.
@@ -82,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     cache.mkdir(parents=True, exist_ok=True)
     archive = fetch_qtbase(release.qt_version, release.qt_sha256, cache)
     source_dir = extract(archive, options.work / "src")
+
+    # IDA does not link a stock Qt. Reapply Hex-Rays' own modifications before
+    # building, or the result is missing two exported symbols and lays out
+    # QAbstractItemView's vtable differently from the Qt IDA actually loads.
+    apply_patches(source_dir)
 
     build_dir = options.work / "build"
     prefix = options.work / "prefix"

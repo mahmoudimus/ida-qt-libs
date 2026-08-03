@@ -20,14 +20,18 @@ All notable user-visible changes are documented here. The format is based on
 - **Automated upstream tracking.** A daily job opens an issue when
   `HexRaysSA/ida-sdk` publishes a release `matrix.yaml` does not cover.
 
+- **Hex-Rays' two Qt patches are reapplied**, taken from their published LGPL
+  source archive for IDA 8.4 and re-anchored onto Qt 6.8.2. `qt_tlw_for_window`
+  gains its export macro, and `QAbstractItemView::openEditor` is restored as
+  the class's final public virtual. Without the latter, `QTreeView::drawRow`,
+  `QTreeView::drawBranches`, `QColumnView::createColumn` and four `QHeaderView`
+  methods sit one vtable slot below where IDA's runtime dispatches them.
+
 ### Known issues
 
-- **IDA's Qt carries two Hex-Rays patches that a stock build cannot reproduce.**
-  `qt_tlw_for_window` is exported from `Qt6Widgets` although stock Qt 6.8.2
-  neither declares nor exports it, and `QAbstractItemView::openEditor` is a
-  public virtual member where stock Qt has only a non-virtual private-class
-  method. Calling either fails to link; subclassing `QAbstractItemView` or its
-  descendants and overriding virtuals may mismatch vtable slots. Everything
-  else matches: 26,701 of 26,703 symbols, none added.
+- **Behavioural Hex-Rays patches, if any, are not reproduced.** The ABI report
+  compares exported symbols, so a change to the body of an existing function is
+  invisible to it. Hex-Rays has committed to publishing a Qt 6.8 source archive
+  but had not done so at the time of writing.
 
 [Unreleased]: https://github.com/mahmoudimus/ida-qt-libs/compare/HEAD

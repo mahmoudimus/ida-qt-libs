@@ -17,6 +17,7 @@ import zipfile
 from tools.build_qt import DEVIATIONS, configure_args
 from tools.fetch_source import sha256_file
 from tools.matrix import Release, find_release, load_matrix, qt_source_url, tag_name
+from tools.patches import manifest as patch_manifest
 
 
 class MissingModuleError(Exception):
@@ -75,6 +76,7 @@ def build_info(
         "vs_version": release.vs_version,
         "configure_command": configure_command,
         "deviations": DEVIATIONS,
+        "qt_patches": patch_manifest(),
         "recipe_git_sha": recipe_sha,
         "contains_dlls": False,
         "platform": "windows-x64",

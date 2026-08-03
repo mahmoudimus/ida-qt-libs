@@ -150,3 +150,16 @@ def test_main_records_the_real_configure_line(tmp_path, capsys):
     assert "-DQT_NAMESPACE=QT" in info["configure_command"]
     assert "-DQT_BUILD_TESTS=OFF" in info["configure_command"]
     assert (out / "SHA256SUMS").is_file()
+
+
+def test_build_info_records_the_qt_patches():
+    # Consumers must be able to see that this is not a stock Qt, and why.
+    info = build_info(RELEASE, ["cmake"], "14.44.35207", "abc1234")
+    names = {p["name"] for p in info["qt_patches"]}
+    assert names == {
+        "export-qt_tlw_for_window",
+        "declare-QAbstractItemView-openEditor",
+        "define-QAbstractItemView-openEditor",
+    }
+    for patch in info["qt_patches"]:
+        assert "hex-rays.com" in patch["source"]
