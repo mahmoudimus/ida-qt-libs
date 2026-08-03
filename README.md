@@ -16,6 +16,7 @@ authors. A drop-in replacement for the `lib/x64_win_qt` directory that IDA SDK
 - [The namespace, on the consumer side](#the-namespace-on-the-consumer-side)
 - [What is in a release](#what-is-in-a-release)
 - [Verifying an artifact](#verifying-an-artifact)
+- [Known limitation: IDA's Qt is patched](#known-limitation-idas-qt-is-patched)
 - [Supported releases](#supported-releases)
 - [Adding a new IDA release](#adding-a-new-ida-release)
 - [How these are built](#how-these-are-built)
@@ -186,6 +187,40 @@ added symbols are normal when Qt grows its API.
 
 For reference, those shipped libraries contain 7,955 / 9,827 / 8,450 / 471
 distinct `QT`-namespaced symbols for Core / Gui / Widgets / PrintSupport.
+
+## Known limitation: IDA's Qt is patched
+
+These libraries reproduce **26,701 of the 26,703** symbols in the last
+`x64_win_qt` Hex-Rays shipped, with nothing added. The two exceptions are not
+build-configuration differences — they are Hex-Rays modifications to Qt itself,
+present on Windows and macOS alike:
+
+| Symbol | In stock Qt 6.8.2 | In IDA's Qt |
+|---|---|---|
+| `qt_tlw_for_window(QWindow *)` | defined in `qapplication.cpp` with no export macro and no header declaration | exported from `Qt6Widgets` |
+| `QAbstractItemView::openEditor(const QModelIndex &, QEvent *)` | only `bool QAbstractItemViewPrivate::openEditor(...)`, non-virtual, on the private class | **public virtual**, returns `void`, on the public class |
+
+Two consequences:
+
+**Calling either function fails to link.** That is a loud, safe failure — you
+get an unresolved external, not a crash.
+
+**Subclassing item views is risky.** `openEditor` being virtual means
+`QAbstractItemView`'s vtable in IDA's Qt has a slot that stock headers do not
+declare. A plugin that derives from `QAbstractItemView` or its descendants
+(`QListView`, `QTableView`, `QTreeView`, `QColumnView`) and overrides virtuals
+can therefore compute different slot indices than IDA's runtime expects, which
+dispatches the wrong function. Plugins that merely *use* item views — construct
+them, set models, connect signals — are unaffected.
+
+*Verified:* both symbols are absent from a stock build and present in IDA's, and
+the MSVC mangling `?openEditor@QAbstractItemView@QT@@U...` marks it public
+virtual (`U`). *Not measured:* the exact vtable slot index, and therefore
+whether a given subclass is actually affected — IDA's macOS binaries use chained
+fixups, so vtable entries could not be read directly.
+
+If you need either function or subclass an item view, build Qt against IDA's own
+patched sources. For everything else these libraries are equivalent.
 
 ## Supported releases
 

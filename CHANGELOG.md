@@ -20,4 +20,14 @@ All notable user-visible changes are documented here. The format is based on
 - **Automated upstream tracking.** A daily job opens an issue when
   `HexRaysSA/ida-sdk` publishes a release `matrix.yaml` does not cover.
 
+### Known issues
+
+- **IDA's Qt carries two Hex-Rays patches that a stock build cannot reproduce.**
+  `qt_tlw_for_window` is exported from `Qt6Widgets` although stock Qt 6.8.2
+  neither declares nor exports it, and `QAbstractItemView::openEditor` is a
+  public virtual member where stock Qt has only a non-virtual private-class
+  method. Calling either fails to link; subclassing `QAbstractItemView` or its
+  descendants and overriding virtuals may mismatch vtable slots. Everything
+  else matches: 26,701 of 26,703 symbols, none added.
+
 [Unreleased]: https://github.com/mahmoudimus/ida-qt-libs/compare/HEAD
